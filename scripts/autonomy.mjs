@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// CLI for scripts/autonomy-core.mjs. Writes are signed only with YUZU_SLOT3_KEY, which is never printed or stored.
+// CLI for scripts/autonomy-core.mjs. Writes are signed only with YUZU_SLOT3_KEY (or YUZU_SESSION_KEY), which is never printed or stored.
 import { createPublicClient, createWalletClient, http, fallback, defineChain, encodeFunctionData, parseAbi } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import * as core from "./autonomy-core.mjs";
@@ -76,11 +76,11 @@ async function main() {
   if (o.cmd === "propose_conversion") res = core.proposeConversion(o.kind, o.id);
   else if (o.cmd === "propose_set_rom") res = core.proposeSetRom((await core.loadUnit(io, tokenId)).vault, o.adapter || core.ADDR.rom);
   else if (o.cmd.startsWith("execute_")) {
-    const key = process.env.YUZU_SLOT3_KEY;
+    const key = process.env.YUZU_SLOT3_KEY || process.env.YUZU_SESSION_KEY;
     let account = null;
     if (key) {
       try { account = privateKeyToAccount(key.startsWith("0x") ? key : `0x${key}`); }
-      catch { throw new Error("YUZU_SLOT3_KEY is not a valid private key."); }
+      catch { throw new Error("YUZU_SLOT3_KEY / YUZU_SESSION_KEY is not a valid private key."); }
     }
     res = await core[o.cmd](io, params, account?.address, async (tx) => {
       const block = await pub.getBlock();
@@ -96,7 +96,7 @@ async function main() {
 
 if (process.argv[1]?.endsWith("autonomy.mjs")) {
   main().then((c) => process.exit(c)).catch((e) => {
-    const key = process.env.YUZU_SLOT3_KEY;
+    const key = process.env.YUZU_SLOT3_KEY || process.env.YUZU_SESSION_KEY;
     let msg = String(e.shortMessage || e.message);
     if (key) msg = msg.split(key).join("[redacted]").split(key.replace(/^0x/, "")).join("[redacted]");
     console.error(`error: ${msg}`);
