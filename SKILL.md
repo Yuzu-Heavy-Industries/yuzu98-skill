@@ -7,6 +7,7 @@ metadata:
     homepage: "https://yuzu98.ink"
     requires:
       bins: ["node"]
+      packages: ["viem@2.21.0"]
 ---
 
 # yuzu98
@@ -17,8 +18,6 @@ Two scripts:
 
 - `node scripts/yuzu.mjs <command>`: status, swaps, rebalance, epoch claim. See `references/contracts-sepolia.md` and `references/workflows.md`.
 - `node scripts/autonomy.mjs <command>`: read-only envelope, Slot-4 strategy, Slot-2 cash leg, NFT reward claims. See `references/vault-autonomy.md`.
-
-Install the dependency once in the skill folder: `npm install viem@2.21.0`.
 
 **Deployment status:** `autonomy.mjs` targets the `feat/vault-autonomy-and-crt` contracts. The live 2026-12-15 Sepolia contracts still make cash-leg moves and NFT claims owner only, so those Slot-3 calls are refused at pre-flight.
 
@@ -38,7 +37,7 @@ Owner actions are returned as **unsigned Tier 3 payloads** that this skill never
 
 ## Hard rules for the agent
 
-1. **Read-only and propose-only by default.** `autonomy.mjs` sends nothing unless `YUZU_SLOT3_KEY` is set. Never ask for, accept, paste, log or store the Hot Owner key, a seed phrase or a Cold Guardian key. Never put any key on a command line or in a file. If the user offers one, refuse.
+1. **Read-only and propose-only by default.** `autonomy.mjs` sends nothing unless `YUZU_SLOT3_KEY` or `YUZU_SESSION_KEY` is set. Never ask for, accept, paste, log or store the Hot Owner key, a seed phrase or a Cold Guardian key. Never put any key on a command line or in a file. If the user offers one, refuse.
 2. **Check before you act.** Run `status` or `get_actionable_envelope` first. If the session key is unbound, expired or mismatched, stop and tell the owner to bind or renew it. Do not retry.
 3. **Simulate first.** Run the `simulate_*` command (or `--dry-run`) and show the result. Only run `execute_*` after the user says yes to that exact plan.
 4. **No signal, no trade.** `NO_SIGNAL` is a normal result. Do not force a transaction.
@@ -55,8 +54,8 @@ Owner actions are returned as **unsigned Tier 3 payloads** that this skill never
 
 | Variable | Used by |
 |---|---|
-| `YUZU_SESSION_KEY` | `yuzu.mjs` writes |
-| `YUZU_SLOT3_KEY` | `autonomy.mjs` writes (same Slot 3 session key) |
+| `YUZU_SLOT3_KEY` | writes in both scripts (the bound Slot 3 session key, preferred) |
+| `YUZU_SESSION_KEY` | fallback for the same key |
 | `YUZU_VAULT_ID` | both (`yuzu.mjs` also accepts `YUZU_VAULT_ADDRESS`) |
 | `YUZU_CASH_VENUE` | lending venue for the cash leg |
 | `YUZU_RPC_URL` | optional, default `https://rpc-gel-sepolia.inkonchain.com` |
