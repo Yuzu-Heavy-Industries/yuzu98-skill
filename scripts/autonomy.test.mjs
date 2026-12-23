@@ -14,7 +14,7 @@ function mock(over = {}) {
     getVaultAddress: VAULT, ownerOf: OWNER, isGutted: s.gutted, boltState: 0,
     aiSessionKey: AI, aiSessionExpiry: 2000n, guardianFrozen: false, coldGuardian: GUARD, slot4Adapter: s.rom,
     isCartridgeExecutable: [false, 0n, 0n], evaluate: [s.signal, ASSET, RECEIPT, 5n],
-    venues: [true, s.paused, true, RECEIPT], ramTier: 1, getLiquidNavUsd: 1000n, getPricedAssets: [ASSET],
+    venues: [true, s.paused, true, RECEIPT], ramTier: 1, getLiquidNavUsd: s.nav ?? 1000n, getPricedAssets: [ASSET],
     lendingPositions: [10n, 10n], seedUnits: 1n, getNftCollections: [NFT], isAllowedClaimRelay: true,
     lastClaim: 0n, COOLDOWN: 0n, perNft: 3n
   };
@@ -73,7 +73,7 @@ test("(c) paused or gutted escalates to the owner and never simulates a retry", 
 
 test("cash leg enforces seed floor and RAM cap", async () => {
   assert.equal((await core.simulate_cash_leg(mock().io, { ...cash, amount: 100n })).fence, "F6");
-  assert.equal((await core.simulate_cash_leg(mock().io, { ...cash, amount: 99n })).error, "RamSlot2CapExceeded"); // 20% of 1000 = 200, 10 used
+  assert.equal((await core.simulate_cash_leg(mock({ nav: 100n }).io, { ...cash, amount: 99n })).error, "RamSlot2CapExceeded"); // 20% of 100 = 20, 10 used
   assert.equal((await core.simulate_cash_leg(mock().io, { ...cash, amount: 99n, op: "WITHDRAW" })).ok, true);
 });
 
