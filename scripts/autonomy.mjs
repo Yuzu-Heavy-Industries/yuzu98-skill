@@ -87,7 +87,7 @@ async function main() {
       const wallet = createWalletClient({ account, chain, transport });
       const hash = await wallet.sendTransaction({ ...tx, ...gasFees(block.baseFeePerGas) });
       const rc = await pub.waitForTransactionReceipt({ hash, timeout: 90_000 }).catch(() => null);
-      return { txHash: hash, status: rc ? rc.status : "pending: check the explorer before retrying" };
+      return { txHash: hash, ok: rc?.status !== "reverted", status: rc ? rc.status : "pending: check the explorer before retrying" };
     });
   } else res = await core[o.cmd](io, params);
   console.log(JSON.stringify(res, (_, v) => (typeof v === "bigint" ? v.toString() : v), 2));
