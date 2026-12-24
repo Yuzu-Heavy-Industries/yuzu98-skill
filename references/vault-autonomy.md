@@ -36,7 +36,7 @@ SepoliaRewardDripper.claimRewards()                                         // 0
 - The default ROM is not listed as a cartridge (`isCartridgeExecutable` returns false). The vault skips that check for its default adapter, so the envelope reports it as executable.
 - Stored ROM params have no getter. `hasSignal` and the quoted `amountIn` use default params; the pre-flight uses the stored ones.
 - There is no unmount. `seatSlot4Adapter(address(0), ...)` reverts.
-- **`supplyToCashLeg` has no on-chain RAM-tier cap.** It checks auth, venue and seed units. The 20% to 100% cap (T1 to T5) is enforced by this script only, and counts principal in the selected venue only. A holder of the Slot-3 key can bypass it by calling the contract directly.
+- **Shared Slot-2 cap, enforced on chain by `YuzuCartridge`.** Cash-leg receipts (all venues) plus open call collateral may not exceed 20% of (Liquid NAV + open call value) per RAM tier; `writeCoveredCall` and `supplyToCashLeg` revert with `ExposureCapExceeded`. Pricing fails closed: a held receipt worth $0 reverts `UnpricedExposure(asset)`, and a stale or paused receipt or call collateral reverts in the lens. The script's headroom check is a pre-flight only. This applies to the autonomy branch source; the Sepolia cartridge above has no `UnpricedExposure` yet, so do not rely on the cap there until it is redeployed.
 - No lending venue registration was found in the Sepolia registry logs, so the cash leg has mock tests only.
 - Quotrons (`0x69b5...7Be1`) and WIRED (`0x7c70...FC6c`) have no code on Sepolia.
 - The Companion claim guard reverts with `ClaimPricedAssetDecreased` or `GuardedNftMoved`.
