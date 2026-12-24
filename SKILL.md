@@ -1,6 +1,6 @@
 ---
 name: yuzu98
-description: Operate a YUZU-98 ERC-6551 vault on Ink Sepolia through its Slot 3 time-limited AI session key. Check vault status, session-key expiry and the 3% daily loss-cap headroom, quote and run in-vault swaps across the 9 vetted markets, rebalance to target weights, and claim epoch rewards. Session-key only: it can trade inside the vault and can never withdraw, transfer or change ownership. Use when the user mentions YUZU-98, a Yuzu vault or unit, Slot 3, the AI Co-Pilot, or yuzu98.ink.
+description: Operate a YUZU-98 ERC-6551 vault on Ink Sepolia through its Slot 3 time-limited AI session key. Check vault status, session-key expiry and the 3% daily loss-cap headroom, quote and run in-vault swaps across the 9 vetted markets, rebalance to target weights, claim epoch rewards, run the built-in Slot-4 strategy, manage the Slot-2 cash leg and claim NFT rewards. Session-key only, with no withdraw, transfer or ownership calls. Use when the user mentions YUZU-98, a Yuzu vault or unit, Slot 3, Slot 4, the AI Co-Pilot, or yuzu98.ink.
 metadata:
   clawdbot:
     emoji: "🍊"
@@ -14,47 +14,71 @@ metadata:
 
 Operate a YUZU-98 vault on **Ink Sepolia (chain 763373, testnet only)** with the vault's bound **Slot 3 AI session key**.
 
-Everything runs through one script: `node scripts/yuzu.mjs <command>`. Addresses, markets and exact function signatures are in `references/contracts-sepolia.md`. Command playbooks are in `references/workflows.md`.
+Two scripts:
+
+- `node scripts/yuzu.mjs <command>`: status, swaps, rebalance, epoch claim. See `references/contracts-sepolia.md` and `references/workflows.md`.
+- `node scripts/autonomy.mjs <command>`: read-only envelope, Slot-4 strategy, Slot-2 cash leg, NFT reward claims. See `references/vault-autonomy.md`.
+
+**Deployment status:** `autonomy.mjs` targets the `feat/vault-autonomy-and-crt` contracts. The live 2026-12-15 Sepolia contracts still make cash-leg moves and NFT claims owner only, so those Slot-3 calls are refused at pre-flight.
 
 ## What the key can and cannot do
 
-The vault only accepts three kinds of caller for trades: the unit owner, the Cold Guardian (for freezes), and the one Slot 3 session key the owner bound, until its expiry. This skill only ever signs with that session key, and it only contains ABIs for:
+This skill signs only with the bound, unexpired Slot 3 session key. It can:
 
-- reads (balances, NAV, loss-cap telemetry, session key and expiry, quotes, epochs)
-- `executeTier1Swap` (an in-vault swap: proceeds are forced back into the vault)
-- `YuzuDistributor.claim` (permissionless epoch claim, pays into the vault)
+- read balances, NAV, telemetry, quotes, epochs and venue state
+- `executeTier1Swap` and `YuzuDistributor.claim`
+- `executeSlot4Strategy` for the built-in RS-MOMENTUM ROM (zero bond, 0% run fee)
+- `supplyToCashLeg` and `withdrawFromCashLeg`
+- `claimExternalNftReward` for allowlisted relays, with `msg.value` 0
 
-There is no withdraw, transfer, approve, ownership, guardian, key-binding or NFT-move call anywhere in the skill, so an agent using it cannot build one. **Cold-key withdrawals are impossible through this skill.** The NFT Bay Claim Relay (`claimExternalNftReward`) is owner-only on-chain, so the session key cannot trigger it either; the script says so and exits 9 instead of trying.
+There is no withdraw, transfer, approve, ownership, guardian or key-binding call.
+
+Owner actions are returned as **unsigned Tier 3 payloads** that this skill never signs: `SET_SLOT4_ROM`, `OWNER_CASH_LEG_EXIT`, `QUOTRONS_HARDWIRE`, `WIRED_ACTIVATE`.
 
 ## Hard rules for the agent
 
-1. **Session key only.** Use `YUZU_SESSION_KEY` (the bound hot key). Never ask for, accept, paste or use the owner's wallet key, a seed phrase or a Guardian key. Never put any key on a command line or in a file. If the user offers one, refuse.
-2. **Check before you trade.** Run `status` first. The `slot3.state` must be `ok`. If it is `unbound`, `expired` or `mismatch`, stop and tell the owner to bind or renew the key in Boost & AI > Slot 3. Do not retry.
-3. **Simulate first.** Run the same `swap` or `rebalance` with `--dry-run` and show the user the result. Only broadcast after the user says yes to that exact plan.
-4. **Respect the loss cap.** Each vault has a rolling 24h loss budget of 3% (300 bps), drained linearly. `status` shows headroom. Do not try to route around it, split a trade to dodge it, or keep retrying after exit code 3. Wait.
-5. **Vetted markets only.** WETH, USDG, kBTC, wSPYx, wNVDAx, wAAPLx, wTSLAx, wSPCXx, wPLTRx. The script refuses anything else.
-6. **Never size past the fences.** One swap may move at most 20% of Liquid NAV (Fence F3); the script sizes to 19.5% and checks `tradable`, which excludes the locked seed floor (Fence F6). Use `--amount max` to get the largest allowed trade.
-7. **Testnet.** Ink Sepolia uses mock feeds and a mock router. Prices and fills are not market prices. Say so when reporting results.
-8. **Report exactly.** Quote the tx link, amounts in and out, and the fees. If a command fails, give the exit code and message verbatim; do not guess a cause.
-9. Fund the session key with a tiny amount of Ink Sepolia ETH for gas only. It should never hold anything else.
+1. **Read-only and propose-only by default.** `autonomy.mjs` sends nothing unless `YUZU_SLOT3_KEY` or `YUZU_SESSION_KEY` is set. Never ask for, accept, paste, log or store the Hot Owner key, a seed phrase or a Cold Guardian key. Never put any key on a command line or in a file. If the user offers one, refuse.
+2. **Check before you act.** Run `status` or `get_actionable_envelope` first. If the session key is unbound, expired or mismatched, stop and tell the owner to bind or renew it. Do not retry.
+3. **Simulate first.** Run the `simulate_*` command (or `--dry-run`) and show the result. Only run `execute_*` after the user says yes to that exact plan.
+4. **No signal, no trade.** `NO_SIGNAL` is a normal result. Do not force a transaction.
+5. **Never seat or swap ROMs with Slot 3.** Use `propose_set_rom`. Never propose `address(0)`.
+6. **Do not retry an owner exit.** On `OWNER_CASH_LEG_EXIT` (gutted unit or paused venue), hand the unsigned payload to the owner.
+7. **Claim relays only.** Never work around `BLOCKED_SELECTOR`. WIRED `redeem()`, `burn()`, `setSkipNFT()` and every transfer or approval selector stay blocked.
+8. **Respect the fences.** The 3% rolling loss budget, the 20% per-swap limit (F3), oracle freshness (F4), NAV slippage (F5), seed floor (F6) and UNBOLTED state (F7). The RAM Slot-2 cap is enforced by the script, so never bypass the script.
+9. **Vetted markets only** for swaps: WETH, USDG, kBTC, wSPYx, wNVDAx, wAAPLx, wTSLAx, wSPCXx, wPLTRx.
+10. **Testnet.** Mock feeds and a mock router. Say so when reporting results.
+11. **Report exactly.** Give tx links, amounts, error codes and messages verbatim. A pending transaction is not a failed one; check the explorer before retrying.
+12. Fund the session key with only a tiny amount of Ink Sepolia ETH for gas.
 
-## Signer layer
+## Keys and environment
 
-Ink is not yet on Bankr's native Wallet API chain list, so this skill signs locally with a dedicated session key read from `YUZU_SESSION_KEY` and sends directly to the Ink Sepolia RPC. Signing is isolated in `getAccount()` and the two `sendTransaction` calls in `scripts/yuzu.mjs`, so a native Bankr Wallet API adapter can replace them later without touching the vault logic. The key is read from the environment, used to sign in memory, and never printed, logged, written or transmitted anywhere except as a signed transaction to the RPC. Output is redacted if it ever appears.
+| Variable | Used by |
+|---|---|
+| `YUZU_SLOT3_KEY` | writes in both scripts (the bound Slot 3 session key, preferred) |
+| `YUZU_SESSION_KEY` | fallback for the same key |
+| `YUZU_VAULT_ID` | both (`yuzu.mjs` also accepts `YUZU_VAULT_ADDRESS`) |
+| `YUZU_CASH_VENUE` | lending venue for the cash leg |
+| `YUZU_RPC_URL` | optional, default `https://rpc-gel-sepolia.inkonchain.com` |
+
+`autonomy.mjs` caps `maxPriorityFeePerGas` at 0.001 gwei and defaults `maxFeePerGas` to 0.002 gwei, raised only when the live base fee requires it.
 
 ## Commands
 
 ```
 node scripts/yuzu.mjs status
-node scripts/yuzu.mjs quote     --in USDG --out wNVDAx --amount 25
 node scripts/yuzu.mjs swap      --in USDG --out wNVDAx --amount 25 --dry-run
-node scripts/yuzu.mjs swap      --in USDG --out wNVDAx --amount 25
 node scripts/yuzu.mjs rebalance --targets WETH:50,wNVDAx:30,USDG:20 --dry-run
 node scripts/yuzu.mjs claim     --dry-run
+
+node scripts/autonomy.mjs get_actionable_envelope   --unit 0 [--venue 0x..]
+node scripts/autonomy.mjs simulate_slot4_strategy   --unit 0
+node scripts/autonomy.mjs execute_slot4_strategy    --unit 0
+node scripts/autonomy.mjs simulate_cash_leg         --unit 0 --venue 0x.. --op SUPPLY --asset 0x.. --amount <base units>
+node scripts/autonomy.mjs execute_cash_leg          --unit 0 --venue 0x.. --op WITHDRAW --asset 0x.. --amount <shares>
+node scripts/autonomy.mjs simulate_nft_reward_claim --unit 0 --relay SepoliaRewardDripper
+node scripts/autonomy.mjs execute_nft_reward_claim  --unit 0 --relay SepoliaRewardDripper
+node scripts/autonomy.mjs propose_set_rom           --unit 0
+node scripts/autonomy.mjs propose_conversion        --unit 0 --kind hardwire --id 1
 ```
 
-Env: `YUZU_VAULT_ID` (or `YUZU_VAULT_ADDRESS`), `YUZU_RPC_URL` (default `https://rpc-gel-sepolia.inkonchain.com`), `YUZU_SESSION_KEY` (writes only). Add `--json` for machine-readable output. A dry run with no session key bound can preview the fences with `--simulate-as <owner address>`; that can never broadcast.
-
-Exit codes: 0 ok, 1 usage, 2 session key unbound/expired/wrong, 3 loss cap, 4 fence or slippage limit, 5 out of gas, 6 simulation reverted, 7 vault frozen/gutted/bolted, 8 RPC problem, 9 action not allowed for a session key.
-
-If Node 18+ and `viem@2.21.0` are not installed, run `npm install viem@2.21.0` in the skill folder first (Bankr's sandbox installs it from the frontmatter).
+`autonomy.mjs` prints JSON. Exit codes: 0 ok, 1 usage, 4 refused or blocked, 8 runtime or RPC error. Tests: `node --test scripts/autonomy.test.mjs`.
