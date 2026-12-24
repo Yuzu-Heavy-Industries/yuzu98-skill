@@ -40,9 +40,10 @@ export const ABI = {
   cartridge: parseAbi([
     "function supplyToCashLeg(uint256 tokenId, address venue, address asset, uint256 amount) returns (uint256 sharesMinted)",
     "function withdrawFromCashLeg(uint256 tokenId, address venue, address asset, uint256 sharesToRedeem) returns (uint256 netToVault, uint256 interestSkim)",
-    "function lendingPositions(uint256, address, address) view returns (uint256 principalSupplied, uint256 receiptShares)"]),
+    "function lendingPositions(uint256, address, address) view returns (uint256 principalSupplied, uint256 receiptShares)",
+    "function openCallCollateralValuationUsd(uint256 tokenId) view returns (uint256)"]),
   socketBay: parseAbi(["function ramTier(uint256) view returns (uint8)"]),
-  lens: parseAbi(["function getLiquidNavUsd(address) view returns (uint256)", "function valueOf(address, uint256) view returns (uint256)"]),
+  lens: parseAbi(["function getLiquidNavUsd(address) view returns (uint256)", "function valueOf(address, uint256) view returns (uint256)", "function requireFresh(address) view returns (uint256)"]),
   erc721: parseAbi(["function balanceOf(address) view returns (uint256)"]),
   dripper: parseAbi(["function lastClaim(address) view returns (uint256)", "function perNft() view returns (uint256)", "function COOLDOWN() view returns (uint256)"]),
   convert: parseAbi(["function hardwire(uint256)", "function activate(uint256)"])
@@ -58,7 +59,8 @@ export const ERRORS = parseAbi([
   "error OraclePriceStale(address asset, uint256 updatedAt, uint256 maxAge)", "error InvalidOraclePrice(address asset)",
   "error OracleDivergenceExceeded(address asset, uint256 chainlinkPrice, uint256 pythPrice)",
   "error AssetNotPriced(address asset)", "error AssetIsPaused(address asset)", "error SlippageExceeded(uint256 amountOut, uint256 minAmountOut)",
-  "error VenueNotApproved()", "error InsufficientLendingPosition()", "error ClaimRelayNotAllowed()",
+  "error VenueNotApproved()", "error InsufficientLendingPosition()",
+  "error UnpricedExposure(address asset)", "error ExposureCapExceeded(uint256 totalCollateralUsd, uint256 maxAllowedUsd)", "error ClaimRelayNotAllowed()",
   "error ClaimPricedAssetDecreased(address asset, uint256 balanceBefore, uint256 balanceAfter)", "error GuardedNftMoved(address nft)"
 ]);
 
@@ -68,13 +70,19 @@ const FENCE = {
   SeedReserveBreached: "F6", VaultNotLive: "F7", FenceF8InputExceeded: "F8", FenceF8OutputInsufficient: "F8"
 };
 
+const unpriced = (error, asset) => ({ ok: false, code: "UNPRICED_RECEIPT_OR_EXPOSURE", error, fence: "F4", asset });
+
 export function decodeRevert(data) {
-  let name = "UNKNOWN_REVERT";
-  try { name = decodeErrorResult({ abi: ERRORS, data }).errorName; } catch { /* unknown selector */ }
+  let name = "UNKNOWN_REVERT", args = [];
+  try { ({ errorName: name, args = [] } = decodeErrorResult({ abi: ERRORS, data })); } catch { /* unknown selector */ }
+  if (name === "UnpricedExposure") return unpriced(name, args[0]);
+  if (name === "ExposureCapExceeded")
+    return { ok: false, code: "BLOCKED_BY_FENCE", error: name, fence: null, totalCollateralUsd: args[0], maxAllowedUsd: args[1] };
   const code = name === "Slot4CooldownActive" ? "ERR_ROM_COOLDOWN"
     : name === "Slot4CartridgeNotExecutable" ? "ERR_ROM_NOT_EXECUTABLE"
     : name === "OnlyOwner" || name === "OnlyOwnerOrAi" ? "ERR_NOT_AUTHORIZED" : "BLOCKED_BY_FENCE";
-  return { ok: false, code, error: name, fence: FENCE[name] || null };
+  const asset = FENCE[name] === "F4" ? args[0] : undefined;
+  return { ok: false, code, error: name, fence: FENCE[name] || null, ...(asset && { asset }) };
 }
 
 // ---------------------------------------------------------------- denylist + claim allowlist
@@ -177,17 +185,42 @@ async function cashState(io, u, venue) {
     io.read(ADDR.lens, "lens", "getLiquidNavUsd", [u.vault]),
     io.read(ADDR.registry, "registry", "getPricedAssets", [])]);
   const supplied = [];
-  let suppliedUsd = 0n;
   for (const asset of assets) {
     const [principal, shares] = await io.read(ADDR.cartridge, "cartridge", "lendingPositions", [u.id, venue, asset]);
     if (principal === 0n && shares === 0n) continue;
-    suppliedUsd += await io.read(ADDR.lens, "lens", "valueOf", [asset, principal]);
     supplied.push({ asset, principal, shares });
   }
   const capPct = Math.min(Number(tier), 5) * 20;
-  const capUsd = (nav * BigInt(capPct)) / 100n;
+  // Mirrors YuzuCartridge._requireSlot2Cap: receipts from every lending venue plus open call collateral share one cap.
+  const openCallUsd = await io.read(ADDR.cartridge, "cartridge", "openCallCollateralValuationUsd", [u.id]);
+  const capUsd = ((nav + openCallUsd) * BigInt(tier) * 2000n) / 10000n;
+  // _cashReceipts is private, so take every receipt the registry has ever configured, plus this venue's.
+  let receiptsError = null, configured = [];
+  try { configured = await io.lendingReceipts(); } catch (e) { receiptsError = e.shortMessage || e.message; }
+  const receipts = [...new Set([...configured, receipt].filter((x) => x !== ZERO).map((x) => getAddress(x)))];
+  let suppliedUsd = 0n;
+  const held = [];
+  for (const token of receipts) {
+    const bal = await io.read(token, "erc721", "balanceOf", [u.vault]);
+    if (bal === 0n) continue;
+    const usd = await io.read(ADDR.lens, "lens", "valueOf", [token, bal]);
+    suppliedUsd += usd;
+    held.push({ token, usd });
+  }
+  const used = suppliedUsd + openCallUsd;
   return { active: listed && lending && !paused && receipt !== ZERO, listed, paused, lending, receipt, supplied, suppliedUsd, capPct,
-    headroomUsd: capUsd > suppliedUsd ? capUsd - suppliedUsd : 0n };
+    openCallUsd, capUsd, held, receiptsError, headroomUsd: capUsd > used ? capUsd - used : 0n };
+}
+
+/** Why a supply cannot be sized: a held receipt the contract cannot price, or receipts that could not be listed. */
+async function supplyBlocker(io, u, s, caller) {
+  if (s.receiptsError) return { ok: false, code: "BLOCKED_BY_FENCE", error: "LendingReceiptsUnavailable", detail: s.receiptsError };
+  for (const { token, usd } of s.held) {
+    const fresh = await io.simulate(caller, ADDR.lens, encodeFunctionData({ abi: ABI.lens, functionName: "requireFresh", args: [token] }));
+    if (!fresh.ok) return unpriced(decodeRevert(fresh.revertData).error, token);
+    if (usd === 0n) return unpriced("UnpricedExposure", token);
+  }
+  return null;
 }
 
 export async function simulate_cash_leg(io, { tokenId, op, venue, asset, amount, from }) {
@@ -209,11 +242,14 @@ export async function simulate_cash_leg(io, { tokenId, op, venue, asset, amount,
   if (value <= 0n) return { ok: false, code: "ERR_BAD_REQUEST", error: "amount must be positive (wei or share units)" };
   if (op === "SUPPLY") {
     if (s.receipt === ZERO) return { ok: false, code: "BLOCKED_BY_FENCE", error: "VenueNotApproved" };
+    const blocked = await supplyBlocker(io, u, s, from || (u.aiLive ? u.aiKey : u.owner));
+    if (blocked) return blocked;
     const [bal, seed] = await Promise.all([io.read(asset, "erc721", "balanceOf", [u.vault]), io.read(u.vault, "vault", "seedUnits", [asset])]);
     if (bal < value + seed) return { ok: false, code: "BLOCKED_BY_FENCE", error: "SeedReserveBreached", fence: "F6" };
-    // Client-side cap: supplyToCashLeg does not check the RAM tier itself.
+    // Same shared cap supplyToCashLeg enforces on chain, checked here before simulating.
     const usd = await io.read(ADDR.lens, "lens", "valueOf", [asset, value]);
-    if (usd > s.headroomUsd) return { ok: false, code: "BLOCKED_BY_FENCE", error: "RamSlot2CapExceeded", capPct: s.capPct, headroomUsd: s.headroomUsd };
+    if (usd > s.headroomUsd) return { ok: false, code: "BLOCKED_BY_FENCE", error: "RamSlot2CapExceeded", capPct: s.capPct, headroomUsd: s.headroomUsd,
+      openCallUsd: s.openCallUsd, sharedSlot2CapUsd: s.capUsd };
   }
   const caller = from || (u.aiLive ? u.aiKey : u.owner);
   const data = encodeFunctionData({ abi: ABI.cartridge, functionName: fn, args });
@@ -275,7 +311,7 @@ export async function get_actionable_envelope(io, { tokenId, venue }) {
   const slot4 = { mountedRom: s.mountedRom, isDefaultRom: s.isDefaultRom, romExecutable: s.romExecutable, runPriceYuzu: s.runPriceYuzu,
     hasSignal: s.hasSignal, cooldownActive, canAiExecute: u.aiLive && simOk && s.isDefaultRom && s.hasSignal };
 
-  let cashLeg = { venue: venue || null, active: false, suppliedWei: null, suppliedUsd: null, ramSlot2CapPct: null, remainingSupplyHeadroomUsd: null, canAiOperate: false };
+  let cashLeg = { venue: venue || null, active: false, suppliedWei: null, suppliedUsd: null, ramSlot2CapPct: null, remainingSupplyHeadroomUsd: null, openCallUsd: null, sharedSlot2CapUsd: null, supplyBlocker: null, canAiOperate: false };
   if (venue) {
     const c = await cashState(io, u, venue);
     // Probe with a 1-unit withdraw of an open position: deployments that are owner-only revert here.
@@ -285,8 +321,10 @@ export async function get_actionable_envelope(io, { tokenId, venue }) {
       const data = encodeFunctionData({ abi: ABI.cartridge, functionName: "withdrawFromCashLeg", args: [u.id, venue, p.asset, 1n] });
       canAiOperate = (await io.simulate(u.aiKey, ADDR.cartridge, data)).ok;
     }
+    const blocked = await supplyBlocker(io, u, c, u.aiLive ? u.aiKey : u.owner);
     cashLeg = { venue, active: c.active, suppliedWei: c.supplied.map((x) => ({ asset: x.asset, wei: x.principal, shares: x.shares })),
-      suppliedUsd: c.suppliedUsd, ramSlot2CapPct: c.capPct, remainingSupplyHeadroomUsd: c.headroomUsd, canAiOperate };
+      suppliedUsd: c.suppliedUsd, ramSlot2CapPct: c.capPct, remainingSupplyHeadroomUsd: blocked ? 0n : c.headroomUsd,
+      openCallUsd: c.openCallUsd, sharedSlot2CapUsd: c.capUsd, supplyBlocker: blocked, canAiOperate };
   }
 
   const held = await vaultedCollections(io, u.vault);

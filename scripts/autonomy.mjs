@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // CLI for scripts/autonomy-core.mjs. Writes are signed only with YUZU_SLOT3_KEY (or YUZU_SESSION_KEY), which is never printed or stored.
-import { createPublicClient, createWalletClient, http, fallback, defineChain, encodeFunctionData, parseAbi } from "viem";
+import { createPublicClient, createWalletClient, http, fallback, defineChain, encodeFunctionData, parseAbi, parseAbiItem, toEventSelector, decodeEventLog } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import * as core from "./autonomy-core.mjs";
 
@@ -15,10 +15,30 @@ const RPC = process.env.YUZU_RPC_URL || "https://rpc-gel-sepolia.inkonchain.com"
 const chain = defineChain({ id: 763373, name: "Ink Sepolia", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
 const transport = fallback([http(RPC), http("https://rpc-qnd-sepolia.inkonchain.com")]);
 
+const VENUE_CONFIGURED = parseAbiItem("event VenueConfigured(address indexed venue, bool isLendingMarket, address receiptToken)");
+
+// The public RPCs cap eth_getLogs at 1,000 to 10,000 blocks, so the venue history comes from Blockscout.
+const EXPLORER = process.env.YUZU_EXPLORER_URL || "https://explorer-sepolia.inkonchain.com";
+
+export function receiptsFromLogs(body) {
+  const { status, message, result } = body || {};
+  if (!Array.isArray(result) || (status !== "1" && !/no (logs|records) found/i.test(message))) throw new Error(`explorer log query failed: ${message || "bad response"}`);
+  if (result.length >= 1000) throw new Error("explorer log query hit the 1000 row limit");
+  return result.map((l) => decodeEventLog({ abi: [VENUE_CONFIGURED], data: l.data, topics: l.topics.filter(Boolean) }).args)
+    .filter((v) => v.isLendingMarket).map((v) => v.receiptToken);
+}
+
 export function makeIo(pub) {
   return {
     read: (address, abiName, functionName, args) => pub.readContract({ address, abi: core.ABI[abiName], functionName, args }),
     now: async () => (await pub.getBlock()).timestamp,
+    async lendingReceipts() {
+      const q = new URLSearchParams({ module: "logs", action: "getLogs", fromBlock: "0", toBlock: "latest",
+        address: core.ADDR.registry, topic0: toEventSelector(VENUE_CONFIGURED) });
+      const res = await fetch(`${EXPLORER}/api?${q}`, { signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) throw new Error(`explorer log query failed: HTTP ${res.status}`);
+      return receiptsFromLogs(await res.json());
+    },
     async simulate(from, to, data) {
       try { await pub.call({ account: from, to, data }); return { ok: true }; }
       catch (e) {

@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { encodeErrorResult, toFunctionSelector, decodeFunctionData } from "viem";
+import { encodeErrorResult, toFunctionSelector, decodeFunctionData, encodeAbiParameters, encodeEventTopics, parseAbi } from "viem";
 import * as core from "./autonomy-core.mjs";
-import { gasFees, claimData } from "./autonomy.mjs";
+import { gasFees, claimData, receiptsFromLogs } from "./autonomy.mjs";
 
 const A = (n) => "0x" + String(n).repeat(40);
 const [OWNER, AI, VAULT, GUARD, VENUE, ASSET, RECEIPT, NFT] = [1, 2, 3, 4, 5, 6, 7, 8].map(A);
+const RECEIPT2 = A(9);
 const revert = (errorName) => ({ ok: false, revertData: encodeErrorResult({ abi: core.ERRORS, errorName }) });
 
 function mock(over = {}) {
@@ -16,11 +17,16 @@ function mock(over = {}) {
     isCartridgeExecutable: [false, 0n, 0n], evaluate: [s.signal, ASSET, RECEIPT, 5n],
     venues: [true, s.paused, true, RECEIPT], ramTier: 1, getLiquidNavUsd: s.nav ?? 1000n, getPricedAssets: [ASSET],
     lendingPositions: [10n, 10n], seedUnits: 1n, getNftCollections: [NFT], isAllowedClaimRelay: true,
-    lastClaim: 0n, COOLDOWN: 0n, perNft: 3n
+    lastClaim: 0n, COOLDOWN: 0n, perNft: 3n, openCallCollateralValuationUsd: s.openCallUsd ?? 0n
   };
   s.io = {
     now: async () => 1000n,
-    read: async (address, abi, fn, args) => (fn === "valueOf" ? args[1] : fn === "balanceOf" ? 100n : values[fn]),
+    lendingReceipts: async () => s.receipts ?? [RECEIPT],
+    read: async (address, abi, fn, args) => {
+      if (fn === "valueOf") return s.unpriced === args[0] ? 0n : args[1];
+      if (fn === "balanceOf") return address === RECEIPT ? 10n : address === RECEIPT2 ? s.receipt2Bal ?? 0n : 100n;
+      return values[fn];
+    },
     simulate: async (from, to, data) => { s.sims.push({ from, to, data }); return s.sim; }
   };
   return s;
@@ -119,4 +125,73 @@ test("selectors, unmount refusal and gas caps", () => {
   assert.equal(core.proposeSetRom(VAULT, core.ZERO).code, "ERR_UNMOUNT_UNSUPPORTED");
   assert.deepEqual(gasFees(100n), { maxPriorityFeePerGas: 1_000_000n, maxFeePerGas: 2_000_000n });
   assert.equal(gasFees(5_000_000n).maxFeePerGas, 6_000_000n);
+});
+
+test("shared Slot-2 cap: open call collateral reduces supply headroom", async () => {
+  const head = async (over) => (await core.get_actionable_envelope(mock(over).io, { tokenId: 0, venue: VENUE })).cashLeg;
+  const none = await head({});
+  assert.equal(none.sharedSlot2CapUsd, 200n); // tier 1: 20% of 1000
+  assert.equal(none.remainingSupplyHeadroomUsd, 190n); // 200 - 10 supplied
+  const open = await head({ openCallUsd: 100n });
+  assert.equal(open.openCallUsd, 100n);
+  assert.equal(open.sharedSlot2CapUsd, 220n); // 20% of (1000 + 100)
+  assert.equal(open.suppliedUsd, 10n);
+  assert.equal(open.remainingSupplyHeadroomUsd, 110n); // 220 - 10 - 100
+  assert.equal((await head({ openCallUsd: 1000n })).remainingSupplyHeadroomUsd, 0n); // floored
+
+  const over = mock({ openCallUsd: 100n });
+  assert.equal((await core.simulate_cash_leg(over.io, { ...cash, amount: 111n })).fence, "F6"); // seed floor still first
+  const s = mock({ openCallUsd: 150n }); // cap 230, headroom 70
+  const { sent, send } = sender();
+  assert.equal((await core.execute_cash_leg(s.io, { ...cash, amount: 71n }, AI, send)).error, "RamSlot2CapExceeded");
+  assert.equal(sent.length, 0);
+  assert.equal((await core.simulate_cash_leg(s.io, { ...cash, amount: 70n })).code, "SIMULATED");
+});
+
+test("shared Slot-2 cap counts receipts from other venues", async () => {
+  const env = await core.get_actionable_envelope(mock({ receipts: [RECEIPT, RECEIPT2], receipt2Bal: 40n }).io, { tokenId: 0, venue: VENUE });
+  assert.equal(env.cashLeg.suppliedUsd, 50n);
+  assert.equal(env.cashLeg.remainingSupplyHeadroomUsd, 150n);
+});
+
+test("UnpricedExposure(address) decodes with the offending asset", () => {
+  const data = encodeErrorResult({ abi: core.ERRORS, errorName: "UnpricedExposure", args: [RECEIPT] });
+  assert.equal(data.slice(0, 10), toFunctionSelector("UnpricedExposure(address)"));
+  const r = core.decodeRevert(data);
+  assert.equal(r.code, "UNPRICED_RECEIPT_OR_EXPOSURE");
+  assert.equal(r.error, "UnpricedExposure");
+  assert.equal(r.asset.toLowerCase(), RECEIPT);
+  const cap = core.decodeRevert(encodeErrorResult({ abi: core.ERRORS, errorName: "ExposureCapExceeded", args: [3n, 2n] }));
+  assert.deepEqual([cap.error, cap.totalCollateralUsd, cap.maxAllowedUsd], ["ExposureCapExceeded", 3n, 2n]);
+});
+
+test("unpriced receipt blocks supply but not withdraw", async () => {
+  const s = mock({ unpriced: RECEIPT });
+  const r = await core.simulate_cash_leg(s.io, cash);
+  assert.equal(r.code, "UNPRICED_RECEIPT_OR_EXPOSURE");
+  assert.equal(r.asset.toLowerCase(), RECEIPT);
+  assert.equal((await core.get_actionable_envelope(s.io, { tokenId: 0, venue: VENUE })).cashLeg.remainingSupplyHeadroomUsd, 0n);
+  assert.equal((await core.simulate_cash_leg(s.io, { ...cash, op: "WITHDRAW" })).ok, true);
+});
+
+test("failed receipt discovery fails closed for supply only", async () => {
+  const s = mock();
+  s.io.lendingReceipts = async () => { throw new Error("log range too large"); };
+  assert.equal((await core.simulate_cash_leg(s.io, cash)).error, "LendingReceiptsUnavailable");
+  assert.equal((await core.simulate_cash_leg(s.io, { ...cash, op: "WITHDRAW" })).ok, true);
+});
+
+test("paused or stale collateral oracle names the asset", () => {
+  const r = core.decodeRevert(encodeErrorResult({ abi: core.ERRORS, errorName: "AssetIsPaused", args: [ASSET] }));
+  assert.deepEqual([r.error, r.fence, r.asset.toLowerCase()], ["AssetIsPaused", "F4", ASSET]);
+});
+
+test("lending receipts come from VenueConfigured logs and bad responses throw", () => {
+  const abi = parseAbi(["event VenueConfigured(address indexed venue, bool isLendingMarket, address receiptToken)"]);
+  const log = (lending, receipt) => ({ topics: [...encodeEventTopics({ abi, args: { venue: VENUE } }), null, null],
+    data: encodeAbiParameters([{ type: "bool" }, { type: "address" }], [lending, receipt]) });
+  const got = receiptsFromLogs({ status: "1", message: "OK", result: [log(true, RECEIPT), log(false, ASSET)] });
+  assert.deepEqual(got.map((x) => x.toLowerCase()), [RECEIPT]);
+  assert.deepEqual(receiptsFromLogs({ status: "0", message: "No logs found", result: [] }), []);
+  assert.throws(() => receiptsFromLogs({ status: "0", message: "rate limited", result: null }));
 });
