@@ -2,18 +2,18 @@
 
 Source: `yuzu98-protocol` branch `feat/vault-autonomy-and-crt`, `src/`.
 
-**Deployment status:** the live 2026-12-15 contracts come from `main`, where cash-leg moves and NFT claims are owner only. The Slot-3 paths for those two work only after the autonomy branch is deployed. Until then pre-flight reverts and nothing is sent.
+**Deployment status:** the Sepolia contracts were redeployed on 2026-12-27 from `feat/vault-autonomy-and-crt` (commit 0539138). Pre-flight still simulates every call, and nothing is sent if it reverts. The mock claim relay is queued behind the 48h timelock until 2026-12-30 02:11 UTC and needs a finalize transaction.
 
 ## Addresses
 
 | Name | Address |
 |---|---|
-| YuzuRegistry | `0xbAD25bDA2F3BfDc61a19740B9f8C67f3302becc8` |
-| YuzuRelativeStrengthAdapter (RS-MOMENTUM) | `0x6f83fEe908f7cAF20dc0E926E593471cD06616d4` |
-| YuzuSocketBay | `0xD82F657Fc54c8807b793b8A9e3A29BD765364132` |
-| YuzuCartridge | `0xCA202d58Fe44626d244203cCea8Bb563B4aE8C43` |
-| YuzuAccountCompanion | `0x216998355059Fd0448eD5f1F091a308Be0D45766` |
-| SepoliaRewardDripper | `0x69279829b53bfF5D46C64d8Eb04b66F25AcA5988` |
+| YuzuRegistry | `0x09c370701837eE4ea4436e3f476D8EfCb4a4B515` |
+| YuzuRelativeStrengthAdapter (RS-MOMENTUM) | `0x19153C7Df099Bed680f44e148EfBf163C5285766` |
+| YuzuSocketBay | `0xD1e2A2253402531B0C91aa16774be54FA23F8F4b` |
+| YuzuCartridge | `0x054E117F7741366f312054A8dE0Ba2b68bF6475B` |
+| YuzuAccountCompanion | `0xEF69589BCD7721c1eCa7d97a4c8Cf9b2bfc01464` |
+| SepoliaRewardDripper | `0x643D13e369f2cc52Db6163093300C8641Ff01226` |
 
 ## Signatures
 
@@ -36,7 +36,7 @@ SepoliaRewardDripper.claimRewards()                                         // 0
 - The default ROM is not listed as a cartridge (`isCartridgeExecutable` returns false). The vault skips that check for its default adapter, so the envelope reports it as executable.
 - Stored ROM params have no getter. `hasSignal` and the quoted `amountIn` use default params; the pre-flight uses the stored ones.
 - There is no unmount. `seatSlot4Adapter(address(0), ...)` reverts.
-- **Shared Slot-2 cap, enforced on chain by `YuzuCartridge`.** Cash-leg receipts (all venues) plus open call collateral may not exceed 20% of (Liquid NAV + open call value) per RAM tier; `writeCoveredCall` and `supplyToCashLeg` revert with `ExposureCapExceeded`. Pricing fails closed: a held receipt worth $0 reverts `UnpricedExposure(asset)`, and a stale or paused receipt or call collateral reverts in the lens. The script's headroom check is a pre-flight only. This applies to the autonomy branch source; the Sepolia cartridge above has no `UnpricedExposure` yet, so do not rely on the cap there until it is redeployed.
+- **Shared Slot-2 cap, enforced on chain by `YuzuCartridge`.** Cash-leg receipts (all venues) plus open call collateral may not exceed 20% of (Liquid NAV + open call value) per RAM tier; `writeCoveredCall` and `supplyToCashLeg` revert with `ExposureCapExceeded`. Pricing fails closed: a held receipt worth $0 reverts `UnpricedExposure(asset)`, and a stale or paused receipt or call collateral reverts in the lens. The script's headroom check is a pre-flight only. This applies to the autonomy branch source, which the 2026-12-27 Sepolia cartridge was deployed from.
 - No lending venue registration was found in the Sepolia registry logs, so the cash leg has mock tests only.
 - Quotrons (`0x69b5...7Be1`) and WIRED (`0x7c70...FC6c`) have no code on Sepolia.
 - The Companion claim guard reverts with `ClaimPricedAssetDecreased` or `GuardedNftMoved`.

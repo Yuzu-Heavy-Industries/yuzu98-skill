@@ -19,7 +19,7 @@ Two scripts:
 - `node scripts/yuzu.mjs <command>`: status, swaps, rebalance, epoch claim. See `references/contracts-sepolia.md` and `references/workflows.md`.
 - `node scripts/autonomy.mjs <command>`: read-only envelope, Slot-4 strategy, Slot-2 cash leg, NFT reward claims. See `references/vault-autonomy.md`.
 
-**Deployment status:** `autonomy.mjs` targets the `feat/vault-autonomy-and-crt` contracts. The live 2026-12-15 Sepolia contracts still make cash-leg moves and NFT claims owner only, so those Slot-3 calls are refused at pre-flight.
+**Deployment status:** `autonomy.mjs` targets the `feat/vault-autonomy-and-crt` contracts. The Sepolia contracts were redeployed from that branch on 2026-12-27 (commit 0539138). Every Slot-3 call is still simulated at pre-flight and is not sent if it reverts.
 
 ## What the key can and cannot do
 
