@@ -423,7 +423,7 @@ async function cmdStatus(env, args) {
     holdings: v.assets.map((x) => ({ symbol: x.sym, balance: x.balance, decimals: x.decimals, seedFloor: x.seedFloor, tradable: x.tradable, valueUsd18: x.valueUsd18 })),
     epochClaims: { currentEpoch: cur, claimable: epochs },
     nftBay: { vaultedRewardNfts: nftBal, perNftWei: per, cooldownReady: last === 0n || nowS >= readyAt, cooldownSecondsLeft: last === 0n || nowS >= readyAt ? 0 : Number(readyAt - nowS),
-      note: "Claim Relay is owner-only; a session key cannot trigger it." }
+      note: "Owner or live Slot-3 session key, allowlisted relays only. Claim with autonomy.mjs." }
   };
   if (args.json) return { json: out };
   const L = [];
@@ -438,7 +438,7 @@ async function cmdStatus(env, args) {
   for (const x of v.assets) if (x.balance > 0n || x.seedFloor > 0n) L.push(`  ${x.sym.padEnd(7)} bal ${fmt(x.balance, x.decimals)}  tradable ${fmt(x.tradable, x.decimals)}  floor ${fmt(x.seedFloor, x.decimals)}  ${x.valueUsd18 != null ? usd(x.valueUsd18) : "unpriced"}`);
   L.push(`epochs    current epoch ${cur}${epochs.length ? "" : " (open, nothing closed to claim)"}`);
   for (const e of epochs) L.push(`  epoch ${e.epoch}: ${e.claimed ? "claimed" : e.finalized ? `claimable ~${fmt(e.estWeth, 18)} WETH + ${fmt(e.estYuzu, 18)} YUZU` : "closed, finalizes on claim"}`);
-  L.push(`nft bay   ${nftBal} reward NFT(s) in vault; relay cooldown ${last === 0n || nowS >= readyAt ? "ready" : dur(readyAt - nowS)}  (owner-only action)`);
+  L.push(`nft bay   ${nftBal} reward NFT(s) in vault; relay cooldown ${last === 0n || nowS >= readyAt ? "ready" : dur(readyAt - nowS)}  (claim with autonomy.mjs)`);
   return { text: L.join("\n") };
 }
 
@@ -599,7 +599,7 @@ async function cmdRebalance(env, args) {
 
 async function cmdClaim(env, args) {
   if (args["nft-bay"]) {
-    const r = { action: "claim", nftBay: true, allowed: false, reason: "NFT Bay Claim Relay is owner-only on-chain. A Slot-3 session key cannot trigger it. The vault owner clicks Claim in 06 NFT Bay on yuzu98.ink." };
+    const r = { action: "claim", nftBay: true, allowed: false, reason: "yuzu.mjs does not send NFT Bay claims. The vault accepts the owner or a live Slot-3 session key through allowlisted relays: run autonomy.mjs simulate_nft_reward_claim, then execute_nft_reward_claim after approval. The owner can also press Claim in 06 NFT Bay on yuzu98.ink." };
     const e = new Fail(EXIT.FORBIDDEN, r.reason, r); throw e;
   }
   const v = await readVault(env.target);
@@ -655,7 +655,7 @@ async function main() {
   const cmd = args._[0];
   if (!cmd || args.help || cmd === "help") { console.log(HELP); return EXIT.OK; }
   if (!["status", "quote", "swap", "rebalance", "claim"].includes(cmd)) throw new Fail(EXIT.USAGE, `Unknown command "${cmd}".\n${HELP}`);
-  if (cmd === "claim" && args["nft-bay"]) throw new Fail(EXIT.FORBIDDEN, "NFT Bay Claim Relay (claimExternalNftReward) is owner-only on-chain. A Slot-3 session key cannot trigger it, and this skill has no such call. The vault owner presses Claim in 06 NFT Bay on yuzu98.ink.");
+  if (cmd === "claim" && args["nft-bay"]) throw new Fail(EXIT.FORBIDDEN, "yuzu.mjs does not send NFT Bay claims. The vault accepts the owner or a live Slot-3 session key through allowlisted relays: run autonomy.mjs simulate_nft_reward_claim, then execute_nft_reward_claim after approval. The owner can also press Claim in 06 NFT Bay on yuzu98.ink.");
   const cid = await pub.getChainId().catch(() => { throw new Fail(EXIT.RPC, `Cannot reach RPC ${RPC}.`); });
   if (cid !== CHAIN_ID) throw new Fail(EXIT.RPC, `RPC is chain ${cid}, expected Ink Sepolia ${CHAIN_ID}.`);
   const writes = cmd === "swap" || cmd === "rebalance" || (cmd === "claim" && !args["nft-bay"]);

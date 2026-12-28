@@ -62,13 +62,14 @@ node scripts/yuzu.mjs claim --epoch 2
 
 ## 5. NFT Bay claims (Quotrons / WIRED relay, 0% fee)
 
-This one is **owner-only on-chain**: `claimExternalNftReward` rejects the session key with `OnlyOwner`. The skill does not contain the call.
+The deployed vault accepts the owner or the live session key for `claimExternalNftReward`, through allowlisted relays only. Use `autonomy.mjs`, simulate first, and execute only after the user approves:
 
 ```
-node scripts/yuzu.mjs claim --nft-bay      # prints why and exits 9
+node scripts/autonomy.mjs simulate_nft_reward_claim --unit 0 --relay SepoliaRewardDripper
+node scripts/autonomy.mjs execute_nft_reward_claim  --unit 0 --relay SepoliaRewardDripper
 ```
 
-What an agent can do: run `status` and report `nftBay` (vaulted reward NFTs, relay cooldown), then tell the owner to press Claim in 06 NFT Bay on yuzu98.ink.
+`yuzu.mjs claim --nft-bay` does not send this call: it exits 9 and points to `autonomy.mjs`.
 
 ## Failure playbook
 
@@ -81,4 +82,4 @@ What an agent can do: run `status` and report `nftBay` (vaulted reward NFTs, rel
 | 6 | simulation reverted | report the message; common cause is a stale mock feed |
 | 7 | vault frozen, gutted or bolted | stop, tell the owner |
 | 8 | RPC trouble | retry once, or set `YUZU_RPC_URL` to the fallback |
-| 9 | not allowed for a session key | do not look for another way |
+| 9 | `yuzu.mjs` does not do this | NFT Bay claims: use `autonomy.mjs`. Anything else: do not look for another way |

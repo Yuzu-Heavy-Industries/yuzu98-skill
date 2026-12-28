@@ -49,8 +49,8 @@ Mock USDC (`0x3A7537349B11b304B66b480bDB067A4CaA733DBA`) is **not** priced and i
 - The vault owner binds one key with `setAiSessionKey(address key, uint256 expiry)` (owner-only, vault must be live). `expiry` is a unix timestamp in seconds.
 - The key is valid while `msg.sender == aiSessionKey && aiSessionKey != address(0) && block.timestamp <= aiSessionExpiry`.
 - The owner or the Cold Guardian can revoke it at any time. A Guardian panic freeze and an NFT transfer of the unit both clear it.
-- Only two entry points accept the key: `executeTier1Swap` and `executeSlot4Strategy`. This skill uses only the first.
-- `claimExternalNftReward` was made **owner-only** in the final freeze patch (2026-11-27). The session key is rejected with `OnlyOwner`. From the source, and an `eth_call` from a non-owner address on this deployment also reverts with `OnlyOwner`. A live bound session key has not been tested against it yet.
+- On this deployment (protocol commit 0539138) the key is accepted by `YuzuAccount.executeTier1Swap`, `executeSlot4Strategy` and `claimExternalNftReward`, and by `YuzuCartridge.supplyToCashLeg` / `withdrawFromCashLeg`. `yuzu.mjs` uses only the first; `autonomy.mjs` covers the others.
+- An `eth_call` from an unrelated address to `claimExternalNftReward` on vault #0000 reverts with `OnlyOwnerOrAi`. A live bound session key has not been tested against it.
 - Binding, revoking, withdrawing, Tier-3 actions, guardian actions and NFT moves are owner or guardian only and are not in this skill.
 
 ## Fences that apply to every session-key swap
