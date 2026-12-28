@@ -1,6 +1,6 @@
 # YUZU-98 on Ink Sepolia: addresses and session-key surface
 
-Source: the Ink Sepolia deployment manifest (`deployments/ink-sepolia.json`, redeployed 2026-12-15) and the contract source in `src/`. Testnet only. Mock oracles and a mock router are used for prices and fills.
+Source: the Ink Sepolia deployment manifest (`deployments/ink-sepolia.json`, redeployed 2026-12-27) and the contract source in `src/`. Testnet only. Mock oracles and a mock router are used for prices and fills.
 
 ## Network
 
@@ -18,13 +18,13 @@ The CLI reads `eth_simulateV1` on the Gelato RPC for exact multi-step simulation
 
 | Name | Address |
 |---|---|
-| Yuzu98v2 (mainframe, ERC-721 units) | `0x0A8757d7F0A0861dae7b0e181edeea64D975154D` |
-| YuzuAccountCompanion | `0x216998355059Fd0448eD5f1F091a308Be0D45766` |
-| YuzuNavLens | `0x9F96A0D88D6E58683328023Bcc2B6f5F2151C9b8` |
-| YuzuRegistry | `0xbAD25bDA2F3BfDc61a19740B9f8C67f3302becc8` |
-| YuzuDistributor | `0x676cc96DEC4969f462DCE3B2E16a20808818FBb8` |
-| SepoliaRewardNFT (mock) | `0xC7c74e848BDf9b5CaCdE4474f2FdB3ccd2C8219f` |
-| SepoliaRewardDripper (mock) | `0x69279829b53bfF5D46C64d8Eb04b66F25AcA5988` |
+| Yuzu98v2 (mainframe, ERC-721 units) | `0xe4cEDd89C251e2132C3c576500b7e33F27CC9b7E` |
+| YuzuAccountCompanion | `0xEF69589BCD7721c1eCa7d97a4c8Cf9b2bfc01464` |
+| YuzuNavLens | `0xe17bACb39249Ba277F42B242957242581E8e0DE1` |
+| YuzuRegistry | `0x09c370701837eE4ea4436e3f476D8EfCb4a4B515` |
+| YuzuDistributor | `0x059de3D1784B49da0dF586bE175ac5db8867f1dB` |
+| SepoliaRewardNFT (mock) | `0xcbf1a8E9936241581dc4092d3B3CC5E4D082F263` |
+| SepoliaRewardDripper (mock) | `0x643D13e369f2cc52Db6163093300C8641Ff01226` |
 
 Each unit's vault is its own ERC-6551 `YuzuAccount`. Resolve it with `Yuzu98v2.getVaultAddress(unitId)`; never assume it.
 
@@ -33,16 +33,16 @@ Each unit's vault is its own ERC-6551 `YuzuAccount`. Resolve it with `Yuzu98v2.g
 | Symbol | Address | Class |
 |---|---|---|
 | WETH | `0x4200000000000000000000000000000000000006` | crypto |
-| USDG | `0xB55d2009BA84f8f379394e0729016858B0D9f22F` | crypto |
-| kBTC | `0xC72538f86d8Ae7239CCe2d1336c207d0a858288C` | crypto |
-| wSPYx | `0x073012EbDE2C9F688A09114d8461953aed1C73c1` | xStock |
-| wNVDAx | `0x0bbf6410567bbfff580001c75cA8EE8697689907` | xStock |
-| wAAPLx | `0x7940e455d219e7E6C4C099ef5fdeCd4AA204f05e` | xStock |
-| wTSLAx | `0x7a4ED769141DA77250a6771a997932aD4D40ee77` | xStock |
-| wSPCXx | `0x413a4d8d8755603ea0767762ed08F6F0C2Aa9A68` | xStock |
-| wPLTRx | `0xD2aF3e4fC0fEBA4495248E341a2015f901c90DE1` | xStock |
+| USDG | `0xB85CEaaA7454fEbfF5a8976034b600b2a6Aa26d9` | crypto |
+| kBTC | `0x203a15D232fE35833Db016c1415447454b705f18` | crypto |
+| wSPYx | `0xB538ab4589BEd283884B5CD30f38C8924ac8B7f8` | xStock |
+| wNVDAx | `0xB5A99890ABeC8cf1AcC4E89Ef6b7A0137292a3Ec` | xStock |
+| wAAPLx | `0xc05c67b0E0452B427981Dc1991164e831905CEA0` | xStock |
+| wTSLAx | `0xF80fE44C337239E6feF0936ae14Fddee0fE19D32` | xStock |
+| wSPCXx | `0x89F4660CCFFC6703e904BA8136b9467d2c3EBeFB` | xStock |
+| wPLTRx | `0xC540C41da196B0078A3Cc579808e95358Dc86741` | xStock |
 
-Mock USDC (`0x509Fe54Ee35034DE80b4c78758573615d1ae1119`) is **not** priced and is not tradable. The desk fee is taken from the crypto leg of a trade only; an xStock-to-xStock swap pays none.
+Mock USDC (`0x3A7537349B11b304B66b480bDB067A4CaA733DBA`) is **not** priced and is not tradable. The desk fee is taken from the crypto leg of a trade only; an xStock-to-xStock swap pays none.
 
 ## Slot 3 session-key rules (from `YuzuAccount.sol`)
 

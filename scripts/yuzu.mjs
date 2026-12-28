@@ -22,27 +22,27 @@ const CHAIN = defineChain({
 });
 const a = (x) => getAddress(x.toLowerCase());
 
-// Source of truth: Ink Sepolia deployment manifest (deployments/ink-sepolia.json, 2026-12-15 redeploy).
+// Source of truth: Ink Sepolia deployment manifest (deployments/ink-sepolia.json, 2026-12-27 redeploy).
 const ADDR = {
-  mainframe: a("0x0A8757d7F0A0861dae7b0e181edeea64D975154D"),   // Yuzu98v2 (ERC-721 units)
-  companion: a("0x216998355059Fd0448eD5f1F091a308Be0D45766"),   // YuzuAccountCompanion
-  lens: a("0x9F96A0D88D6E58683328023Bcc2B6f5F2151C9b8"),        // YuzuNavLens
-  registry: a("0xbAD25bDA2F3BfDc61a19740B9f8C67f3302becc8"),    // YuzuRegistry
-  distributor: a("0x676cc96DEC4969f462DCE3B2E16a20808818FBb8"), // YuzuDistributor
-  rewardNft: a("0xC7c74e848BDf9b5CaCdE4474f2FdB3ccd2C8219f"),   // SepoliaRewardNFT (mock)
-  dripper: a("0x69279829b53bfF5D46C64d8Eb04b66F25AcA5988")      // SepoliaRewardDripper (mock)
+  mainframe: a("0xe4cEDd89C251e2132C3c576500b7e33F27CC9b7E"),   // Yuzu98v2 (ERC-721 units)
+  companion: a("0xEF69589BCD7721c1eCa7d97a4c8Cf9b2bfc01464"),   // YuzuAccountCompanion
+  lens: a("0xe17bACb39249Ba277F42B242957242581E8e0DE1"),        // YuzuNavLens
+  registry: a("0x09c370701837eE4ea4436e3f476D8EfCb4a4B515"),    // YuzuRegistry
+  distributor: a("0x059de3D1784B49da0dF586bE175ac5db8867f1dB"), // YuzuDistributor
+  rewardNft: a("0xcbf1a8E9936241581dc4092d3B3CC5E4D082F263"),   // SepoliaRewardNFT (mock)
+  dripper: a("0x643D13e369f2cc52Db6163093300C8641Ff01226")      // SepoliaRewardDripper (mock)
 };
 // The 9 vetted markets (all priced in the registry). crypto = desk fee applies to that leg.
 const MARKETS = {
   WETH: { addr: a("0x4200000000000000000000000000000000000006"), crypto: true },
-  USDG: { addr: a("0xB55d2009BA84f8f379394e0729016858B0D9f22F"), crypto: true },
-  kBTC: { addr: a("0xC72538f86d8Ae7239CCe2d1336c207d0a858288C"), crypto: true },
-  wSPYx: { addr: a("0x073012EbDE2C9F688A09114d8461953aed1C73c1"), crypto: false },
-  wNVDAx: { addr: a("0x0bbf6410567bbfff580001c75cA8EE8697689907"), crypto: false },
-  wAAPLx: { addr: a("0x7940e455d219e7E6C4C099ef5fdeCd4AA204f05e"), crypto: false },
-  wTSLAx: { addr: a("0x7a4ED769141DA77250a6771a997932aD4D40ee77"), crypto: false },
-  wSPCXx: { addr: a("0x413a4d8d8755603ea0767762ed08F6F0C2Aa9A68"), crypto: false },
-  wPLTRx: { addr: a("0xD2aF3e4fC0fEBA4495248E341a2015f901c90DE1"), crypto: false }
+  USDG: { addr: a("0xB85CEaaA7454fEbfF5a8976034b600b2a6Aa26d9"), crypto: true },
+  kBTC: { addr: a("0x203a15D232fE35833Db016c1415447454b705f18"), crypto: true },
+  wSPYx: { addr: a("0xB538ab4589BEd283884B5CD30f38C8924ac8B7f8"), crypto: false },
+  wNVDAx: { addr: a("0xB5A99890ABeC8cf1AcC4E89Ef6b7A0137292a3Ec"), crypto: false },
+  wAAPLx: { addr: a("0xc05c67b0E0452B427981Dc1991164e831905CEA0"), crypto: false },
+  wTSLAx: { addr: a("0xF80fE44C337239E6feF0936ae14Fddee0fE19D32"), crypto: false },
+  wSPCXx: { addr: a("0x89F4660CCFFC6703e904BA8136b9467d2c3EBeFB"), crypto: false },
+  wPLTRx: { addr: a("0xC540C41da196B0078A3Cc579808e95358Dc86741"), crypto: false }
 };
 const SYMS = Object.keys(MARKETS);
 const HUBS = ["USDG", "WETH"];
